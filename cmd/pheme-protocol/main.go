@@ -56,12 +56,13 @@ func main() {
 	mode := os.Args[1]
 	url := os.Args[2]
 
-	if mode == "send" {
-		sender(url)
-	} else if mode == "receive" {
-		receiver(url)
-	} else {
-		panic("Invalid mode: " + mode)
+	switch mode {
+		case "send":
+			sender(url)
+		case "receive":
+			receiver(url)
+		default:
+			panic("Invalid mode: " + mode)
 	}
 
 	os.Exit(0)
