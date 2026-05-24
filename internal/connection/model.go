@@ -8,173 +8,185 @@ import (
 )
 
 type Connection struct {
-	conn   *net.UDPConn
-	addr   *net.UDPAddr // Server connection uses this to reply to client
-	seqNum uint32
-	ackNum uint32
+	conn       *net.UDPConn
+	addr       *net.UDPAddr // Server connection uses this to reply to client
+	seqNum     uint32
+	ackNum     uint32
+	finReceived bool
 }
 
 func (c *Connection) Close() error {
+	err := c.SendFin()
+
+	if err != nil {
+		log.Printf("Failed to send FIN: %v", err)
+	}
+
+	err = c.ReceiveAck()
+
+	if err != nil {
+		log.Printf("Failed to receive FIN-ACK: %v", err)
+	}
+
+	if !c.finReceived {
+		err = c.ReceiveFin()
+		if err != nil {
+			log.Printf("Failed to receive FIN: %v", err)
+		}
+	}
+
+	if c.addr != nil {
+		log.Printf("Connection closed with %s", c.addr.String())
+	}
 	return c.conn.Close()
 }
 
 func (c *Connection) SendSyn() error {
-	syncHeader := &Header{
-		SeqNum:     c.seqNum,
-		AckNum:     c.ackNum,
-		WindowSize: 4096,
-		Flags:      FlagSYN,
-	}
-	syncBytes, err := syncHeader.Serialize()
+	err := c.SendFlag(FlagSYN, "SYN")
+
 	if err != nil {
+		log.Printf("Failed to send SYN: %v", err)
 		return err
 	}
 
-	log.Printf("Sent SYN: SeqNum=%d", syncHeader.SeqNum)
-
-	if c.addr != nil {
-		_, err = c.conn.WriteToUDP(syncBytes, c.addr)
-	} else {
-		_, err = c.conn.Write(syncBytes)
-	}
-	
-	// A SYN flag consumes one sequence number, just like bytes of data.
-	// Therefore, we increment our sequence number so the other side can acknowledge it.
-	c.seqNum++
-
-	return err
+	return nil
 }
 
 func (c *Connection) ReceiveSyn() error {
-	buf := make([]byte, 1024)
-	n, clientAddr, err := c.conn.ReadFromUDP(buf)
+	_, addr, err := c.ReceiveFlag(FlagSYN, "SYN")
+
 	if err != nil {
-		return err
-	}
-	
-	synHeader, err := ParseHeader(buf[:n])
-	if err != nil {
+		log.Printf("Failed to receive SYN: %v", err)
 		return err
 	}
 
-	if synHeader.Flags&FlagSYN == 0 {
-		return fmt.Errorf("expected SYN packet")
-	}
-
-	c.addr = clientAddr // Store client address for future communication
-
-	log.Printf("Received SYN: SeqNum=%d", synHeader.SeqNum)
-
-	// Since we received a SYN packet, which consumes one sequence number,
-	// we want to acknowledge the next expected sequence number (SeqNum + 1).
-	c.ackNum = synHeader.SeqNum + 1
+	// After receiving SYN, we should set the client's address for future communication
+	c.addr = addr
 
 	return nil
 }
 
 func (c *Connection) SendSyncAck() error {
-	syncAckHeader := &Header{
-		SeqNum:     c.seqNum,
-		AckNum:     c.ackNum,
-		WindowSize: 4096,
-		Flags:      FlagSYN | FlagACK,
-	}
-	syncAckBytes, err := syncAckHeader.Serialize()
+	err := c.SendFlag(FlagSYN|FlagACK, "SYN-ACK")
+
 	if err != nil {
+		log.Printf("Failed to send SYN-ACK: %v", err)
 		return err
 	}
 
-	log.Printf("Sent SYN-ACK: SeqNum=%d, AckNum=%d", syncAckHeader.SeqNum, syncAckHeader.AckNum)
-
-	if c.addr != nil {
-		_, err = c.conn.WriteToUDP(syncAckBytes, c.addr)
-	} else {
-		_, err = c.conn.Write(syncAckBytes)
-	}
-	
-	// The SYN part of the SYN-ACK also consumes one sequence number.
-	c.seqNum++
-
-	return err
+	return nil
 }
 
 func (c *Connection) ReceiveSyncAck() error {
-	buf := make([]byte, 1024)
-	n, _, err := c.conn.ReadFromUDP(buf)
+	_, _, err := c.ReceiveFlag(FlagSYN|FlagACK, "SYN-ACK")
+
 	if err != nil {
+		log.Printf("Failed to receive SYN-ACK: %v", err)
 		return err
 	}
-
-	synAckHeader, err := ParseHeader(buf[:n])
-	if err != nil {
-		return err
-	}
-
-	if synAckHeader.Flags&FlagSYN == 0 || synAckHeader.Flags&FlagACK == 0 {
-		return fmt.Errorf("invalid SYN-ACK packet: missing SYN or ACK flag")
-	}
-
-	log.Printf("Received SYN-ACK: SeqNum=%d, AckNum=%d", synAckHeader.SeqNum, synAckHeader.AckNum)
-
-	// Ensure they acknowledged our previous SYN
-	if synAckHeader.AckNum != c.seqNum {
-		return fmt.Errorf("unexpected ACK number: got %d, expected %d", synAckHeader.AckNum, c.seqNum)
-	}
-
-	// We got an ACK for our SYN, and we must acknowledge their SYN.
-	// Their SYN consumes one sequence number, so we expect SeqNum + 1 next.
-	c.ackNum = synAckHeader.SeqNum + 1
 
 	return nil
 }
 
 func (c *Connection) SendAck() error {
-	ackHeader := &Header{
-		SeqNum:     c.seqNum,
-		AckNum:     c.ackNum, // Points to the next sequence number we expect
-		WindowSize: 4096,
-		Flags:      FlagACK,
-	}
-	ackBytes, err := ackHeader.Serialize()
+	err := c.SendFlag(FlagACK, "ACK")
+
 	if err != nil {
+		log.Printf("Failed to send ACK: %v", err)
 		return err
 	}
 
-	log.Printf("Sent ACK: SeqNum=%d, AckNum=%d", ackHeader.SeqNum, ackHeader.AckNum)
-
-	if c.addr != nil {
-		_, err = c.conn.WriteToUDP(ackBytes, c.addr)
-	} else {
-		_, err = c.conn.Write(ackBytes)
-	}
-	
-	// An ACK without any payload does NOT consume a sequence number.
-	// So we don't increment c.seqNum here.
-	return err
+	return nil
 }
 
 func (c *Connection) ReceiveAck() error {
-	buff := make([]byte, 1024)
-	n, _, err := c.conn.ReadFromUDP(buff)
+	_, _, err := c.ReceiveFlag(FlagACK, "ACK")
+
 	if err != nil {
+		log.Printf("Failed to receive ACK: %v", err)
 		return err
 	}
 
-	ackHeader, err := ParseHeader(buff[:n])
-	if err != nil {
-		return err
-	}
-
-	if ackHeader.Flags&FlagACK == 0 {
-		return fmt.Errorf("unexpected ACK: SeqNum=%d, AckNum=%d", ackHeader.SeqNum, ackHeader.AckNum)
-	}
-
-	if c.seqNum != 0 && ackHeader.AckNum != c.seqNum {
-		return fmt.Errorf("unexpected ACK number: got %d, expected %d", ackHeader.AckNum, c.seqNum)
-	}
-
-	log.Printf("Received ACK: SeqNum=%d, AckNum=%d", ackHeader.SeqNum, ackHeader.AckNum)
 	return nil
+}
+
+func (c *Connection) SendFin() error {
+	err := c.SendFlag(FlagFIN, "FIN")
+
+	if err != nil {
+		log.Printf("Failed to send FIN: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+func (c *Connection) ReceiveFin() error {
+	_, _, err := c.ReceiveFlag(FlagFIN, "FIN")
+
+	if err != nil {
+		log.Printf("Failed to receive FIN: %v", err)
+		return err
+	}
+
+	c.finReceived = true
+
+	// After receiving FIN, we should acknowledge it
+	err = c.SendAck()
+	if err != nil {
+		log.Printf("Failed to send ACK for FIN: %v", err)
+	}
+
+	return nil
+}
+
+func (c *Connection) SendFlag(flags uint8, text string) error {
+	header := &Header{
+		SeqNum:     c.seqNum,
+		AckNum:     c.ackNum,
+		WindowSize: 4096,
+		Flags:      flags,
+	}
+	headerBytes, err := header.Serialize()
+	if err != nil {
+		return err
+	}
+
+	log.Printf("Sent %s: SeqNum=%d, AckNum=%d", text, header.SeqNum, header.AckNum)
+
+	if c.addr != nil {
+		_, err = c.conn.WriteToUDP(headerBytes, c.addr)
+	} else {
+		_, err = c.conn.Write(headerBytes)
+	}
+	
+	c.seqNum++ // Control flags consume one sequence number
+
+	return err
+}
+
+func (c *Connection) ReceiveFlag(expectedFlags uint8, text string) (*Header, *net.UDPAddr, error) {
+	buf := make([]byte, 1024)
+	n, addr, err := c.conn.ReadFromUDP(buf)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	header, err := ParseHeader(buf[:n])
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if header.Flags&expectedFlags == 0 {
+		return nil, nil, fmt.Errorf("unexpected %s: SeqNum=%d, AckNum=%d", text, header.SeqNum, header.AckNum)
+	}
+
+	log.Printf("Received %s: SeqNum=%d, AckNum=%d", text, header.SeqNum, header.AckNum)
+
+	// Acknowledge the control flag by acknowledging the next expected sequence number
+	c.ackNum = header.SeqNum + 1
+
+	return header, addr, nil
 }
 
 func (c *Connection) Send(data []byte) error {
@@ -256,6 +268,14 @@ func (c *Connection) Receive(buf []byte) (int, error) {
 		header, err := ParseHeader(receiveBuf[:n])
 		if err != nil {
 			continue
+		}
+
+		if header.Flags&FlagFIN != 0 {
+			log.Printf("Received FIN: SeqNum=%d, AckNum=%d", header.SeqNum, header.AckNum)
+			c.ackNum = header.SeqNum + 1 // FIN consumes a sequence number
+			c.finReceived = true
+			c.SendAck()
+			return 0, fmt.Errorf("EOF")
 		}
 
 		dataLen := n - 11 // 11 is the length of the header

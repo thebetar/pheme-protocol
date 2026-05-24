@@ -46,6 +46,10 @@ func receiver(url string) {
 	for true {
 		n, err := conn.Receive(buf)
 		if err != nil {
+			if err.Error() == "EOF" {
+				log.Println("Connection closed by peer")
+				break
+			}
 			panic("Failed to receive data: " + err.Error())
 		}
 
