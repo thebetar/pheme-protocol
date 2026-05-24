@@ -1,0 +1,68 @@
+package phemeprotocol
+
+import (
+	"bufio"
+	"os"
+	"pheme-protocol/internal/connection"
+)
+
+func sender(url string) {
+	conn, err := connection.Connect(url)
+	if err != nil {
+		panic("Failed to establish connection: " + err.Error())
+	}
+
+	defer conn.Close()
+
+	for true {
+		text_input := bufio.NewReader(os.Stdin)
+		text, _ := text_input.ReadString('\n')
+
+		if text == "exit\n" {
+			break
+		}
+
+		err = conn.Send([]byte(text))
+		if err != nil {
+			panic("Failed to send data: " + err.Error())
+		}
+	}
+}
+
+func receiver(url string) {
+	conn, err := connection.Listen(url)
+	if err != nil {
+		panic("Failed to start listening: " + err.Error())
+	}
+
+	defer conn.Close()
+
+	buf := make([]byte, 1024)
+	for true {
+		n, err := conn.Receive(buf)
+		if err != nil {
+			panic("Failed to receive data: " + err.Error())
+		}
+
+		println("Received:", string(buf[:n]))
+	}
+}
+
+func main() {
+	if len(os.Args) < 3 {
+		panic("Usage: pheme-protocol <mode> <url>")
+	}
+
+	mode := os.Args[1]
+	url := os.Args[2]
+
+	if mode == "send" {
+		sender(url)
+	} else if mode == "receive" {
+		receiver(url)
+	} else {
+		panic("Invalid mode: " + mode)
+	}
+
+	os.Exit(0)
+}
