@@ -53,7 +53,7 @@ func (c *Connection) SendSyn() error {
 }
 
 func (c *Connection) ReceiveSyn() error {
-	_, addr, err := c.ReceiveFlag(FlagSYN, "SYN")
+	_, addr, err := c.ReceiveFlag(FlagSYN, "SYN", 0)
 
 	if err != nil {
 		log.Printf("Failed to receive SYN: %v", err)
@@ -78,7 +78,7 @@ func (c *Connection) SendSyncAck() error {
 }
 
 func (c *Connection) ReceiveSyncAck() error {
-	_, _, err := c.ReceiveFlag(FlagSYN|FlagACK, "SYN-ACK")
+	_, _, err := c.ReceiveFlag(FlagSYN|FlagACK, "SYN-ACK", 5*time.Second)
 
 	if err != nil {
 		log.Printf("Failed to receive SYN-ACK: %v", err)
@@ -100,7 +100,7 @@ func (c *Connection) SendAck() error {
 }
 
 func (c *Connection) ReceiveAck() error {
-	_, _, err := c.ReceiveFlag(FlagACK, "ACK")
+	_, _, err := c.ReceiveFlag(FlagACK, "ACK", 3*time.Second)
 
 	if err != nil {
 		log.Printf("Failed to receive ACK: %v", err)
@@ -122,7 +122,7 @@ func (c *Connection) SendFin() error {
 }
 
 func (c *Connection) ReceiveFin() error {
-	_, _, err := c.ReceiveFlag(FlagFIN, "FIN")
+	_, _, err := c.ReceiveFlag(FlagFIN, "FIN", 3*time.Second)
 
 	if err != nil {
 		log.Printf("Failed to receive FIN: %v", err)
@@ -165,9 +165,17 @@ func (c *Connection) SendFlag(flags uint8, text string) error {
 	return err
 }
 
-func (c *Connection) ReceiveFlag(expectedFlags uint8, text string) (*Header, *net.UDPAddr, error) {
+func (c *Connection) ReceiveFlag(expectedFlags uint8, text string, timeout time.Duration) (*Header, *net.UDPAddr, error) {
 	buf := make([]byte, 1024)
+
+	if timeout > 0 {
+		c.conn.SetReadDeadline(time.Now().Add(timeout))
+	} else {
+		c.conn.SetReadDeadline(time.Time{}) // No deadline
+	}
 	n, addr, err := c.conn.ReadFromUDP(buf)
+	c.conn.SetReadDeadline(time.Time{}) // Clear deadline immediately after read
+
 	if err != nil {
 		return nil, nil, err
 	}
