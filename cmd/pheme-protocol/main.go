@@ -1,4 +1,4 @@
-package phemeprotocol
+package main
 
 import (
 	"bufio"

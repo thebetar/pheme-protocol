@@ -46,7 +46,7 @@ func (header *Header) Serialize() ([]byte, error) {
 }
 
 func ParseHeader(data []byte) (*Header, error) {
-	if len(data) < 13 {
+	if len(data) < 11 {
 		return nil, fmt.Errorf("data too short to be a valid header")
 	}
 
