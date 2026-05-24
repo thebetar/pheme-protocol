@@ -45,20 +45,20 @@ func (c *Connection) SendSyn() error {
 	return err
 }
 
-func (c *Connection) ReceiveSyn() (*Header, *net.UDPAddr, error) {
+func (c *Connection) ReceiveSyn() error {
 	buf := make([]byte, 1024)
 	n, clientAddr, err := c.conn.ReadFromUDP(buf)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	
 	synHeader, err := ParseHeader(buf[:n])
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 
 	if synHeader.Flags&FlagSYN == 0 {
-		return nil, nil, fmt.Errorf("expected SYN packet")
+		return fmt.Errorf("expected SYN packet")
 	}
 
 	c.addr = clientAddr // Store client address for future communication
@@ -69,7 +69,7 @@ func (c *Connection) ReceiveSyn() (*Header, *net.UDPAddr, error) {
 	// we want to acknowledge the next expected sequence number (SeqNum + 1).
 	c.ackNum = synHeader.SeqNum + 1
 
-	return synHeader, clientAddr, nil
+	return nil
 }
 
 func (c *Connection) SendSyncAck() error {
@@ -98,34 +98,34 @@ func (c *Connection) SendSyncAck() error {
 	return err
 }
 
-func (c *Connection) ReceiveSyncAck() (*Header, error) {
+func (c *Connection) ReceiveSyncAck() error {
 	buf := make([]byte, 1024)
 	n, _, err := c.conn.ReadFromUDP(buf)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	synAckHeader, err := ParseHeader(buf[:n])
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if synAckHeader.Flags&FlagSYN == 0 || synAckHeader.Flags&FlagACK == 0 {
-		return nil, fmt.Errorf("invalid SYN-ACK packet: missing SYN or ACK flag")
+		return fmt.Errorf("invalid SYN-ACK packet: missing SYN or ACK flag")
 	}
 
 	log.Printf("Received SYN-ACK: SeqNum=%d, AckNum=%d", synAckHeader.SeqNum, synAckHeader.AckNum)
 
 	// Ensure they acknowledged our previous SYN
 	if synAckHeader.AckNum != c.seqNum {
-		return nil, fmt.Errorf("unexpected ACK number: got %d, expected %d", synAckHeader.AckNum, c.seqNum)
+		return fmt.Errorf("unexpected ACK number: got %d, expected %d", synAckHeader.AckNum, c.seqNum)
 	}
 
 	// We got an ACK for our SYN, and we must acknowledge their SYN.
 	// Their SYN consumes one sequence number, so we expect SeqNum + 1 next.
 	c.ackNum = synAckHeader.SeqNum + 1
 
-	return synAckHeader, nil
+	return nil
 }
 
 func (c *Connection) SendAck() error {
@@ -153,28 +153,28 @@ func (c *Connection) SendAck() error {
 	return err
 }
 
-func (c *Connection) ReceiveAck(expectedAckNum uint32) (*Header, error) {
+func (c *Connection) ReceiveAck() error {
 	buff := make([]byte, 1024)
 	n, _, err := c.conn.ReadFromUDP(buff)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	ackHeader, err := ParseHeader(buff[:n])
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if ackHeader.Flags&FlagACK == 0 {
-		return nil, fmt.Errorf("unexpected ACK: SeqNum=%d, AckNum=%d", ackHeader.SeqNum, ackHeader.AckNum)
+		return fmt.Errorf("unexpected ACK: SeqNum=%d, AckNum=%d", ackHeader.SeqNum, ackHeader.AckNum)
 	}
 
-	if expectedAckNum != 0 && ackHeader.AckNum != expectedAckNum {
-		return nil, fmt.Errorf("unexpected ACK number: got %d, expected %d", ackHeader.AckNum, expectedAckNum)
+	if c.seqNum != 0 && ackHeader.AckNum != c.seqNum {
+		return fmt.Errorf("unexpected ACK number: got %d, expected %d", ackHeader.AckNum, c.seqNum)
 	}
 
 	log.Printf("Received ACK: SeqNum=%d, AckNum=%d", ackHeader.SeqNum, ackHeader.AckNum)
-	return ackHeader, nil
+	return nil
 }
 
 func (c *Connection) Send(data []byte) error {

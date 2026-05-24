@@ -24,7 +24,7 @@ func Connect(url string) (*Connection, error) {
 
 	connection := &Connection{
 		conn:   conn,
-		addr:   serverAddr,
+		addr:   nil,
 		seqNum: 1000, // Initial sequence number
 		ackNum: 0,
 	}
@@ -36,7 +36,7 @@ func Connect(url string) (*Connection, error) {
 	}
 
 	// Wait for SYN-ACK
-	_, err = connection.ReceiveSyncAck()
+	err = connection.ReceiveSyncAck()
 	if err != nil {
 		log.Fatalf("Failed to receive SYN-ACK: %v", err)
 		return nil, err
@@ -77,7 +77,7 @@ func Listen(url string) (*Connection, error) {
 	log.Printf("Listening for connections on %s", url)
 
 	// Wait for SYN
-	synHeader, _, err := connection.ReceiveSyn()
+	err = connection.ReceiveSyn()
 	if err != nil {
 		log.Fatalf("Failed to receive SYN: %v", err)
 		return nil, err
@@ -91,11 +91,13 @@ func Listen(url string) (*Connection, error) {
 	}
 
 	// Wait for ACK
-	_, err = connection.ReceiveAck(synHeader.SeqNum + 1)
+	err = connection.ReceiveAck()
 	if err != nil {
 		log.Fatalf("Failed to receive ACK: %v", err)
 		return nil, err
 	}
+
+	log.Printf("Connection established with client at %s", connection.addr.String())
 
 	return connection, nil
 }

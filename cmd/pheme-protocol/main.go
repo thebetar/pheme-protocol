@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"log"
 	"os"
 	"pheme-protocol/internal/connection"
 )
@@ -15,6 +16,8 @@ func sender(url string) {
 	defer conn.Close()
 
 	for true {
+		log.Print("Enter message to send (or 'exit' to quit): ")
+
 		text_input := bufio.NewReader(os.Stdin)
 		text, _ := text_input.ReadString('\n')
 
@@ -37,6 +40,8 @@ func receiver(url string) {
 
 	defer conn.Close()
 
+	log.Printf("Waiting for messages on %s...", url)
+
 	buf := make([]byte, 1024)
 	for true {
 		n, err := conn.Receive(buf)
@@ -44,7 +49,7 @@ func receiver(url string) {
 			panic("Failed to receive data: " + err.Error())
 		}
 
-		println("Received:", string(buf[:n]))
+		log.Printf("Received: %s", string(buf[:n]))
 	}
 }
 
